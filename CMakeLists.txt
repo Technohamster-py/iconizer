@@ -15,6 +15,7 @@ find_package(Qt6 REQUIRED COMPONENTS
         Qml
         Quick
         QuickControls2
+        Widgets
         Svg
 )
 
@@ -27,6 +28,8 @@ qt_standard_project_setup(REQUIRES 6.11)
 qt_add_library(IconizerCore STATIC
         src/models/iconmodel.h              src/models/iconmodel.cpp
         src/models/iconfiltermodel.h        src/models/iconfiltermodel.cpp
+        src/services/iconfilepicker.h       src/services/iconfilepicker.cpp
+        src/services/appsettings.h          src/services/appsettings.cpp
         src/services/foldericoninstaller.h  src/services/foldericoninstaller.cpp
 
 )
@@ -38,6 +41,7 @@ target_link_libraries(IconizerCore
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickControls2
+        Qt6::Widgets
         Qt6::Svg
 )
 
@@ -70,6 +74,9 @@ set_source_files_properties(
         PROPERTIES QT_RESOURCE_ALIAS "IconLibrary.qml"
 )
 
+file(GLOB BUILTIN_ICONS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        "assets/*.svg" "assets/*.png" "assets/*.ico" "assets/*.jpg" "assets/*.jpeg" "assets/*.webp" "assets/*.bmp")
+
 qt_add_qml_module(IconizerCore
         URI Iconizer
         VERSION 1.0
@@ -82,11 +89,7 @@ qt_add_qml_module(IconizerCore
         qml/views/IconLibrary.qml
 
         RESOURCES
-        assets/folder.svg
-        assets/documents.svg
-        assets/games.svg
-        assets/music.svg
-        assets/pictures.svg
+        ${BUILTIN_ICONS}
 )
 
 # ---------------------------------------------------------------------------

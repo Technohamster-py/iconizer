@@ -1,6 +1,10 @@
-#include <QGuiApplication>
+#include <QApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickStyle>
+
+#include "services/appsettings.h"
+#include "services/iconfilepicker.h"
 
 #include "models/iconmodel.h"
 #include "models/iconfiltermodel.h"
@@ -8,11 +12,20 @@
 
 int main(int argc, char* argv[])
 {
-    QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("Technohamster"));
+    QCoreApplication::setApplicationName(QStringLiteral("Iconizer"));
+
+    AppSettings appSettings;
 
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("appSettings"), &appSettings);
 
     IconModel iconModel;
+    IconFilePicker iconFilePicker(&iconModel);
+    engine.rootContext()->setContextProperty(QStringLiteral("iconFilePicker"), &iconFilePicker);
+    engine.rootContext()->setContextProperty(QStringLiteral("iconLibrary"), &iconModel);
 
     IconFilterModel builtinIcons;
     builtinIcons.setSourceModel(&iconModel);

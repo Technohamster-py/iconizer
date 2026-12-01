@@ -4,11 +4,11 @@ import QtQuick.Controls
 GridView {
     id: root
 
-    property alias model: root.model
 
     cellWidth: 120
     cellHeight: 130
 
+    interactive: false
     clip: true
 
     implicitHeight: contentHeight
