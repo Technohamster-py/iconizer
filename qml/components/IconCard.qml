@@ -5,6 +5,17 @@ import QtQuick.Layouts
 Frame {
     id: root
 
+    property bool selected: false
+    signal clicked(int modifiers)
+
+    background: Rectangle {
+        color: root.selected ? root.palette.highlight : root.palette.base
+        opacity: root.selected ? 0.3 : 1
+        radius: 6
+        border.width: root.selected ? 2 : 1
+        border.color: root.selected ? root.palette.highlight : root.palette.mid
+    }
+
     property string iconName
     property url iconSource
 
@@ -35,8 +46,6 @@ Frame {
     MouseArea {
         anchors.fill: parent
 
-        onClicked: {
-            // Позже здесь будет выбор иконки.
-        }
+        onClicked: mouse => root.clicked(mouse.modifiers)
     }
 }

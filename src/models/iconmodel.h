@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QVector>
+#include <QUrl>
 
 /**
  * @brief Описание одной иконки.
@@ -54,6 +55,12 @@ public:
      * @brief Добавляет иконку в модель.
      */
     void addIcon(const Icon& icon);
+
+    Q_INVOKABLE bool importIcon(const QUrl& source);
+    QString customIconsPath() const;
+
+signals:
+    void importError(const QString& message);
 
 private:
     QVector<Icon> m_icons;
