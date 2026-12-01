@@ -12,6 +12,7 @@ class CollectionStore final : public QObject
 public:
     explicit CollectionStore(const QString& applicationDirectory, QObject* parent = nullptr);
     QStringList names() const;
+    QStringList iconPaths(const QString& collection) const;
     QString lastError() const { return m_error; }
     bool contains(const QString& collection, const QString& source) const;
     Q_INVOKABLE bool create(const QString& name);

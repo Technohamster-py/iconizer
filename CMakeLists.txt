@@ -36,6 +36,7 @@ qt_add_library(IconizerCore STATIC
         src/services/collectionstore.h      src/services/collectionstore.cpp
         src/services/iconfilepicker.h       src/services/iconfilepicker.cpp
         src/services/appsettings.h          src/services/appsettings.cpp
+        src/services/windowscontextmenu.h   src/services/windowscontextmenu.cpp
         src/services/foldericoninstaller.h  src/services/foldericoninstaller.cpp
 
 )
@@ -50,6 +51,10 @@ target_link_libraries(IconizerCore
         Qt6::Widgets
         Qt6::Svg
 )
+
+if(WIN32)
+    target_link_libraries(IconizerCore PUBLIC shell32)
+endif()
 
 target_include_directories(IconizerCore PUBLIC
         src
@@ -128,6 +133,10 @@ target_link_libraries(Iconizer
         Qt6::QuickControls2
 )
 
+if(WIN32)
+    set_target_properties(Iconizer PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
+
 set_target_properties(Iconizer PROPERTIES
         INSTALL_RPATH "$ORIGIN/lib"
 )
@@ -154,4 +163,8 @@ if(BUILD_TESTING)
     qt_add_executable(IconizerCollectionsTest tests/collections.cpp)
     target_link_libraries(IconizerCollectionsTest PRIVATE IconizerCore)
     add_test(NAME collections COMMAND IconizerCollectionsTest)
+    qt_add_executable(IconizerWindowsIntegrationTest tests/windowsintegration.cpp)
+    target_link_libraries(IconizerWindowsIntegrationTest PRIVATE IconizerCore)
+    add_test(NAME windowsintegration COMMAND IconizerWindowsIntegrationTest)
+    set_tests_properties(windowsintegration PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

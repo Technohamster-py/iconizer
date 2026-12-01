@@ -8,8 +8,13 @@
 #include <QPainter>
 #include <QRegularExpression>
 #include <QSvgRenderer>
+#include <QSaveFile>
+#include <QStringDecoder>
 
 #ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <shlobj.h>
 #endif
@@ -81,10 +86,10 @@ bool FolderIconInstaller::installIcon(const QString& folderPath,
     }
 
     if (!writeDesktopIni(folderPath))
-        return false;
+        return fail(QStringLiteral("Не удалось записать desktop.ini."));
 
     if (!setWindowsAttributes(folderPath))
-        return false;
+        return fail(QStringLiteral("Не удалось установить атрибуты папки или файлов."));
 
     notifyShell(folderPath);
 
@@ -126,8 +131,10 @@ bool FolderIconInstaller::removeIcon(const QString& folderPath)
     } else {
         QFile::remove(backupPath);
 
-        SetFileAttributesW(reinterpret_cast<LPCWSTR>(folderPath.utf16()),
-                           FILE_ATTRIBUTE_NORMAL);
+        const DWORD attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(folderPath.utf16()));
+        if (attributes != INVALID_FILE_ATTRIBUTES)
+            SetFileAttributesW(reinterpret_cast<LPCWSTR>(folderPath.utf16()),
+                               attributes & ~FILE_ATTRIBUTE_SYSTEM);
     }
 
     notifyShell(folderPath);
@@ -150,7 +157,7 @@ bool FolderIconInstaller::hasCustomIcon(const QString& folderPath) const
     if (!file.open(QIODevice::ReadOnly))
         return false;
 
-    const QString contents = QString::fromUtf8(file.readAll());
+    const QString contents = QStringDecoder(QStringDecoder::Utf16)(file.readAll());
 
     // Проверяем не просто наличие desktop.ini, а принадлежность Iconizer.
     return contents.contains(QStringLiteral("IconFile=Iconizer.ico"),
@@ -161,17 +168,6 @@ bool FolderIconInstaller::hasCustomIcon(const QString& folderPath) const
 bool FolderIconInstaller::createIco(const QString& sourcePath,
                                      const QString& destinationPath)
 {
-    const QFileInfo sourceInfo(sourcePath);
-
-    if (sourceInfo.suffix().compare(QStringLiteral("ico"), Qt::CaseInsensitive) == 0) {
-        QFile::remove(destinationPath);
-
-        if (!QFile::copy(sourcePath, destinationPath))
-            return fail(QStringLiteral("Не удалось скопировать ICO-файл: %1").arg(sourcePath));
-
-        return true;
-    }
-
     const QImage image = loadImage(sourcePath);
 
     if (image.isNull())
@@ -193,9 +189,8 @@ QImage FolderIconInstaller::loadImage(const QString& sourcePath) const
         if (!renderer.isValid())
             return {};
 
-        const QSize defaultSize = renderer.defaultSize().isValid()
-                                       ? renderer.defaultSize()
-                                       : QSize(256, 256);
+        renderer.setAspectRatioMode(Qt::KeepAspectRatio);
+        const QSize defaultSize(256, 256);
 
         QImage image(defaultSize, QImage::Format_ARGB32);
         image.fill(Qt::transparent);
@@ -224,10 +219,13 @@ bool FolderIconInstaller::writeIco(const QImage& sourceImage,
     images.reserve(sizes.size());
 
     for (const int size : sizes) {
-        const QImage image = sourceImage.scaled(size,
-                                                size,
-                                                Qt::KeepAspectRatio,
-                                                Qt::SmoothTransformation);
+        QImage image(size, size, QImage::Format_ARGB32);
+        image.fill(Qt::transparent);
+        const QImage scaled = sourceImage.scaled(size, size, Qt::KeepAspectRatio,
+                                                 Qt::SmoothTransformation);
+        QPainter painter(&image);
+        painter.drawImage((size - scaled.width()) / 2, (size - scaled.height()) / 2, scaled);
+        painter.end();
 
         QByteArray pngData;
         QBuffer buffer(&pngData);
@@ -241,7 +239,13 @@ bool FolderIconInstaller::writeIco(const QImage& sourceImage,
         images.append({pngData, size});
     }
 
-    QFile file(destinationPath);
+#ifdef Q_OS_WIN
+    const auto attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(destinationPath.utf16()));
+    if (attributes != INVALID_FILE_ATTRIBUTES)
+        SetFileAttributesW(reinterpret_cast<LPCWSTR>(destinationPath.utf16()),
+                           attributes & ~(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY));
+#endif
+    QSaveFile file(destinationPath);
 
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
@@ -313,14 +317,20 @@ bool FolderIconInstaller::writeIco(const QImage& sourceImage,
             return false;
     }
 
-    return true;
+    return file.commit();
 }
 
 bool FolderIconInstaller::writeDesktopIni(const QString& folderPath) const
 {
     const QString path = QDir(folderPath).filePath(DesktopIniName);
 
-    QFile file(path);
+#ifdef Q_OS_WIN
+    const auto attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()));
+    if (attributes != INVALID_FILE_ATTRIBUTES)
+        SetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()),
+                           attributes & ~(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY));
+#endif
+    QSaveFile file(path);
 
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
@@ -335,7 +345,7 @@ bool FolderIconInstaller::writeDesktopIni(const QString& folderPath) const
     data.append(reinterpret_cast<const char*>(contents.utf16()),
                 contents.size() * sizeof(QChar));
 
-    return file.write(data) == data.size();
+    return file.write(data) == data.size() && file.commit();
 }
 bool FolderIconInstaller::setWindowsAttributes(const QString& folderPath) const
 {
@@ -343,8 +353,9 @@ bool FolderIconInstaller::setWindowsAttributes(const QString& folderPath) const
     const QString desktopIniPath = QDir(folderPath).filePath(DesktopIniName);
     const QString iconPath = QDir(folderPath).filePath(IconFileName);
 
-    const DWORD folderAttributes =
-        FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_SYSTEM;
+    const DWORD originalAttributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(folderPath.utf16()));
+    if (originalAttributes == INVALID_FILE_ATTRIBUTES) return false;
+    const DWORD folderAttributes = originalAttributes | FILE_ATTRIBUTE_SYSTEM;
 
     const DWORD fileAttributes =
         FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QImage>
 
 /**
  * @brief Устанавливает пользовательские иконки для папок Windows.
@@ -51,12 +52,11 @@ signals:
      */
     void installationError(const QString& error);
 
-private:
-    /**
-     * @brief Создаёт ICO-файл из исходного изображения.
-     */
+public:
+    // Also used to prepare Explorer menu thumbnails.
     bool createIco(const QString& sourcePath, const QString& destinationPath);
 
+private:
     /**
      * @brief Загружает исходное изображение и преобразует его в QImage.
      */

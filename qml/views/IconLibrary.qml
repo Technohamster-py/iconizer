@@ -30,6 +30,7 @@ ColumnLayout {
     }
     Component.onCompleted: {
         if (collections.lastError.length) showError(collections.lastError)
+        if (windowsContextMenu.lastError.length) showError(windowsContextMenu.lastError)
     }
     Connections {
         target: collections
@@ -37,6 +38,63 @@ ColumnLayout {
         function onChanged() {
             if (root.activeCollection.length && collections.names.indexOf(root.activeCollection) < 0)
                 root.activeCollection = ""
+        }
+    }
+
+    Connections {
+        target: windowsContextMenu
+        function onErrorOccurred(message) { root.showError(message) }
+    }
+
+    LibraryDialog {
+        id: settingsDialog
+        title: qsTr("Настройки")
+        anchors.centerIn: parent
+        width: Math.min(root.width, 480)
+        modal: true
+        standardButtons: Dialog.Close
+        ColumnLayout {
+            width: parent.width
+            Switch {
+                text: qsTr("Меню «Изменить иконку папки»")
+                enabled: windowsContextMenu.supported
+                checked: windowsContextMenu.enabled
+                onToggled: windowsContextMenu.enabled = checked
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: windowsContextMenu.supported
+                    ? qsTr("Избранные включены всегда. Выберите ещё до 4 коллекций. В каждом подменю — первые 15 иконок. В Windows 11 меню доступно через «Показать дополнительные параметры».")
+                    : qsTr("Интеграция с Проводником доступна только в Windows.")
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(240, explorerChoices.implicitHeight)
+                contentWidth: availableWidth
+                clip: true
+                Column {
+                    id: explorerChoices
+                    width: parent.width
+                    Repeater {
+                        model: collections.names
+                        CheckBox {
+                            required property string modelData
+                            width: parent.width
+                            text: modelData
+                            checked: modelData === "Избранные" || windowsContextMenu.selectedCollections.indexOf(modelData) >= 0
+                            enabled: windowsContextMenu.supported && modelData !== "Избранные"
+                                && (checked || windowsContextMenu.selectedCollections.length < 4)
+                            onToggled: {
+                                let next = windowsContextMenu.selectedCollections.slice()
+                                if (checked) next.push(modelData)
+                                else next.splice(next.indexOf(modelData), 1)
+                                windowsContextMenu.selectedCollections = next
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -199,6 +257,11 @@ ColumnLayout {
             font.pixelSize: 22
             font.bold: true
             Layout.fillWidth: true
+        }
+        ActionButton {
+            glyph: "folder"
+            text: qsTr("Настройки")
+            onClicked: settingsDialog.open()
         }
         Switch {
             text: qsTr("Тёмная тема")

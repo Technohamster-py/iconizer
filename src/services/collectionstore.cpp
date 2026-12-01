@@ -136,3 +136,13 @@ bool CollectionStore::removeIcons(const QStringList& sources, const QString& col
     for (const auto& source : sources) next[collection].removeAll(fileName(source));
     return commit(next);
 }
+
+QStringList CollectionStore::iconPaths(const QString& collection) const {
+    QStringList result;
+    const QDir custom(QDir(m_directory).filePath("custom-icons"));
+    for (const auto& name : m_collections.value(collection)) {
+        const auto path = custom.absoluteFilePath(name);
+        if (!fileName(QUrl::fromLocalFile(path).toString()).isEmpty()) result.append(path);
+    }
+    return result;
+}
