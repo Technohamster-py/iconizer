@@ -4,6 +4,7 @@
 #include <QQuickStyle>
 
 #include "services/appsettings.h"
+#include "services/collectionstore.h"
 #include "services/iconfilepicker.h"
 
 #include "models/iconmodel.h"
@@ -12,15 +13,18 @@
 
 int main(int argc, char* argv[])
 {
-    QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    QQuickStyle::setStyle(QStringLiteral("FluentWinUI3"));
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Technohamster"));
     QCoreApplication::setApplicationName(QStringLiteral("Iconizer"));
 
     AppSettings appSettings;
+    CollectionStore collections(QCoreApplication::applicationDirPath());
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appSettings"), &appSettings);
+
+    engine.rootContext()->setContextProperty(QStringLiteral("collections"), &collections);
 
     IconModel iconModel;
     IconFilePicker iconFilePicker(&iconModel);
@@ -34,6 +38,7 @@ int main(int argc, char* argv[])
     IconFilterModel userIcons;
     userIcons.setSourceModel(&iconModel);
     userIcons.setBuiltin(false);
+    userIcons.setCollectionStore(&collections);
 
     FolderIconInstaller folderIconInstaller;
     engine.rootContext()->setContextProperty(QStringLiteral("folderIconInstaller"), &folderIconInstaller);
