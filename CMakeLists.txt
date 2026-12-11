@@ -134,6 +134,11 @@ target_link_libraries(Iconizer
 )
 
 if(WIN32)
+    enable_language(RC)
+    target_sources(Iconizer PRIVATE resources/windows/iconizer.rc)
+    target_include_directories(Iconizer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources/windows")
+    set_source_files_properties(resources/windows/iconizer.rc PROPERTIES
+            OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/windows/iconizer.ico")
     set_target_properties(Iconizer PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 

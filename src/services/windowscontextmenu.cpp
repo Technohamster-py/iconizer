@@ -145,8 +145,10 @@ bool WindowsContextMenu::refresh() {
             collection.insert("icons", icons);
             collectionValue = collection;
         }
+        const QString executable = QCoreApplication::applicationFilePath();
         registry.remove("Iconizer");
         registry.setValue("Iconizer/MUIVerb", QStringLiteral("Изменить иконку папки"));
+        registry.setValue("Iconizer/Icon", QStringLiteral("\"%1\",0").arg(QDir::toNativeSeparators(executable)));
         registry.setValue("Iconizer/SubCommands", QStringLiteral(""));
         registry.setValue("Iconizer/MultiSelectModel", "Single");
         int collectionIndex = 0;
@@ -163,7 +165,7 @@ bool WindowsContextMenu::refresh() {
                 registry.setValue(key + "MUIVerb", icon.value("name").toString().replace('&', "&&"));
                 registry.setValue(key + "Icon", '"' + QDir::toNativeSeparators(path) + "\",0");
                 registry.setValue(key + "MultiSelectModel", "Single");
-                registry.setValue(key + "command/.", command(QCoreApplication::applicationFilePath(), path));
+                registry.setValue(key + "command/.", command(executable, path));
             }
         }
         registry.sync();
