@@ -26,8 +26,7 @@ int main(int argc, char* argv[])
     if (arguments.size() > 1 && arguments.at(1) == "--apply-folder-icon") {
         if (arguments.size() != 4) return 2;
         FolderIconInstaller installer;
-        QObject::connect(&installer, &FolderIconInstaller::installationError,
-                         [](const QString& error) { QMessageBox::critical(nullptr, "Iconizer", error); });
+        QObject::connect(&installer, &FolderIconInstaller::installationError,[](const QString& error) { QMessageBox::critical(nullptr, "Iconizer", error); });
         return installer.installIcon(QDir::cleanPath(arguments.at(3)), arguments.at(2)) ? 0 : 1;
     }
 
