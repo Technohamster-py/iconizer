@@ -6,7 +6,7 @@
 /**
  * @brief Устанавливает пользовательские иконки для папок Windows.
  *
- * Использует desktop.ini и отдельный Iconizer.ico внутри целевой папки.
+ * Использует desktop.ini и отдельный ICO-файл внутри целевой папки.
  */
 class FolderIconInstaller final : public QObject
 {
@@ -68,12 +68,7 @@ private:
     bool writeIco(const QImage& image, const QString& destinationPath) const;
 
     /**
-     * @brief Записывает desktop.ini для Iconizer.
-     */
-    bool writeDesktopIni(const QString& folderPath) const;
-
-    /**
-     * @brief Устанавливает Windows-атрибуты для папки и служебных файлов.
+     * @brief Устанавливает Windows-атрибуты для папки и desktop.ini.
      */
     bool setWindowsAttributes(const QString& folderPath) const;
 

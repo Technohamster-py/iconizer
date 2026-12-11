@@ -5,11 +5,12 @@
 #include <QFile>
 #include <QImage>
 #include <QImageWriter>
+#include <QLockFile>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QSvgRenderer>
 #include <QSaveFile>
-#include <QStringDecoder>
+#include <QUuid>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -21,9 +22,35 @@
 
 namespace {
 
-constexpr auto IconFileName = "Iconizer.ico";
 constexpr auto DesktopIniName = "desktop.ini";
 constexpr auto BackupFileName = "desktop.ini.iconizer-backup";
+
+#ifdef Q_OS_WIN
+QString installedIconFileName(const QString& desktopIniPath)
+{
+    const QString nativePath = QDir::toNativeSeparators(desktopIniPath);
+    const auto path = reinterpret_cast<LPCWSTR>(nativePath.utf16());
+    wchar_t value[MAX_PATH];
+    GetPrivateProfileStringW(L".ShellClassInfo", L"IconResource", L"", value, MAX_PATH, path);
+    QString resource = QString::fromWCharArray(value);
+
+    // В прежних версиях имя сохранялось в IconFile, отдельно от индекса.
+    if (resource.isEmpty()) {
+        GetPrivateProfileStringW(L".ShellClassInfo", L"IconFile", L"", value, MAX_PATH, path);
+        resource = QString::fromWCharArray(value) + QStringLiteral(",0");
+    }
+    static const QRegularExpression iconResource(
+        QStringLiteral("\\A(Iconizer(?:-[0-9a-f]{32})?\\.ico),0\\z"),
+        QRegularExpression::CaseInsensitiveOption);
+    return iconResource.match(resource).captured(1);
+}
+
+void removeIconFile(const QString& path)
+{
+    SetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()), FILE_ATTRIBUTE_NORMAL);
+    QFile::remove(path);
+}
+#endif
 
 struct IcoEntry
 {
@@ -53,7 +80,7 @@ bool FolderIconInstaller::installIcon(const QString& folderPath,
 
     return fail(QStringLiteral("Установка иконок поддерживается только в Windows."));
 #else
-    const QDir folder(folderPath);
+    const QDir folder(QDir(folderPath).absolutePath());
 
     if (!folder.exists())
         return fail(QStringLiteral("Целевая папка не существует: %1").arg(folderPath));
@@ -68,30 +95,64 @@ bool FolderIconInstaller::installIcon(const QString& folderPath,
 
     const QString desktopIniPath = folder.filePath(DesktopIniName);
     const QString backupPath = folder.filePath(BackupFileName);
-    const QString iconFilePath = folder.filePath(IconFileName);
+    QLockFile lock(folder.filePath(QStringLiteral(".iconizer.lock")));
+    if (!lock.tryLock(5000))
+        return fail(QStringLiteral("Не удалось получить доступ к настройкам иконки папки."));
+
+    const QString previousIcon = installedIconFileName(desktopIniPath);
+    // Проводник кэширует иконки по пути к ресурсу.
+    const QString iconFileName = QStringLiteral("Iconizer-%1.ico").arg(QUuid::createUuid().toString(QUuid::Id128));
+    const QString iconFilePath = folder.filePath(iconFileName);
 
     // Если desktop.ini ещё не принадлежит Iconizer, сохраняем его перед заменой.
-    if (QFile::exists(desktopIniPath) && !hasCustomIcon(folderPath)) {
+    if (QFile::exists(desktopIniPath) && previousIcon.isEmpty()) {
         QFile::remove(backupPath);
 
         if (!QFile::copy(desktopIniPath, backupPath))
             return fail(QStringLiteral("Не удалось создать резервную копию desktop.ini."));
     }
 
-    if (!createIco(iconPath, iconFilePath)) {
-        if (QFile::exists(backupPath) && !QFile::exists(desktopIniPath))
-            QFile::copy(backupPath, desktopIniPath);
-
+    if (!createIco(iconPath, iconFilePath))
         return false;
+
+    if (!SetFileAttributesW(reinterpret_cast<LPCWSTR>(iconFilePath.utf16()),
+                            FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) {
+        removeIconFile(iconFilePath);
+        return fail(QStringLiteral("Не удалось установить атрибуты файла иконки."));
     }
 
-    if (!writeDesktopIni(folderPath))
+    const QString nativeFolderPath = QDir::toNativeSeparators(folder.path());
+    const QString nativeIniPath = QDir::toNativeSeparators(desktopIniPath);
+    const auto windowsIniPath = reinterpret_cast<LPCWSTR>(nativeIniPath.utf16());
+    const DWORD iniAttributes = GetFileAttributesW(windowsIniPath);
+    const bool readOnlyIni = iniAttributes != INVALID_FILE_ATTRIBUTES && (iniAttributes & FILE_ATTRIBUTE_READONLY);
+    if (readOnlyIni && !SetFileAttributesW(windowsIniPath, iniAttributes & ~FILE_ATTRIBUTE_READONLY)) {
+        removeIconFile(iconFilePath);
+        return fail(QStringLiteral("Не удалось снять атрибут «только чтение» с desktop.ini."));
+    }
+
+    std::wstring iconResource = iconFileName.toStdWString();
+    SHFOLDERCUSTOMSETTINGS settings{};
+    settings.dwSize = sizeof(settings);
+    settings.dwMask = FCSM_ICONFILE;
+    settings.pszIconFile = iconResource.data();
+    const HRESULT result = SHGetSetFolderCustomSettings(&settings,
+        reinterpret_cast<LPCWSTR>(nativeFolderPath.utf16()), FCS_FORCEWRITE);
+    if (installedIconFileName(desktopIniPath) != iconFileName) {
+        if (readOnlyIni)
+            SetFileAttributesW(windowsIniPath, iniAttributes);
+        removeIconFile(iconFilePath);
         return fail(QStringLiteral("Не удалось записать desktop.ini."));
+    }
 
-    if (!setWindowsAttributes(folderPath))
-        return fail(QStringLiteral("Не удалось установить атрибуты папки или файлов."));
+    if (!previousIcon.isEmpty())
+        removeIconFile(folder.filePath(previousIcon));
 
-    notifyShell(folderPath);
+    if (FAILED(result))
+        return fail(QStringLiteral("Не удалось применить настройки иконки папки."));
+
+    lock.unlock();
+    notifyShell(folder.path());
 
     return true;
 #endif
@@ -104,40 +165,51 @@ bool FolderIconInstaller::removeIcon(const QString& folderPath)
 
     return fail(QStringLiteral("Удаление иконок поддерживается только в Windows."));
 #else
-    const QDir folder(folderPath);
+    const QDir folder(QDir(folderPath).absolutePath());
 
     if (!folder.exists())
         return fail(QStringLiteral("Целевая папка не существует: %1").arg(folderPath));
 
-    if (!hasCustomIcon(folderPath))
-        return true;
-
     const QString desktopIniPath = folder.filePath(DesktopIniName);
     const QString backupPath = folder.filePath(BackupFileName);
-    const QString iconPath = folder.filePath(IconFileName);
+    QLockFile lock(folder.filePath(QStringLiteral(".iconizer.lock")));
+    if (!lock.tryLock(5000))
+        return fail(QStringLiteral("Не удалось получить доступ к настройкам иконки папки."));
 
-    SetFileAttributesW(reinterpret_cast<LPCWSTR>(iconPath.utf16()), FILE_ATTRIBUTE_NORMAL);
-    QFile::remove(iconPath);
+    const QString iconFileName = installedIconFileName(desktopIniPath);
+    if (iconFileName.isEmpty())
+        return true;
 
     SetFileAttributesW(reinterpret_cast<LPCWSTR>(desktopIniPath.utf16()), FILE_ATTRIBUTE_NORMAL);
-    QFile::remove(desktopIniPath);
 
     // Восстанавливаем desktop.ini, который существовал до Iconizer.
     if (QFile::exists(backupPath)) {
-        if (!QFile::rename(backupPath, desktopIniPath))
+        if (!MoveFileExW(reinterpret_cast<LPCWSTR>(backupPath.utf16()),
+                         reinterpret_cast<LPCWSTR>(desktopIniPath.utf16()),
+                         MOVEFILE_REPLACE_EXISTING)) {
+            setWindowsAttributes(folder.path());
             return fail(QStringLiteral("Не удалось восстановить исходный desktop.ini."));
+        }
 
-        setWindowsAttributes(folderPath);
+        setWindowsAttributes(folder.path());
     } else {
-        QFile::remove(backupPath);
+        if (!QFile::remove(desktopIniPath)) {
+            setWindowsAttributes(folder.path());
+            return fail(QStringLiteral("Не удалось удалить desktop.ini."));
+        }
 
-        const DWORD attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(folderPath.utf16()));
+        const QString path = folder.path();
+        const DWORD attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()));
+        const DWORD customizationAttribute = iconFileName.compare(QStringLiteral("Iconizer.ico"), Qt::CaseInsensitive) == 0
+            ? FILE_ATTRIBUTE_SYSTEM : FILE_ATTRIBUTE_READONLY;
         if (attributes != INVALID_FILE_ATTRIBUTES)
-            SetFileAttributesW(reinterpret_cast<LPCWSTR>(folderPath.utf16()),
-                               attributes & ~FILE_ATTRIBUTE_SYSTEM);
+            SetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()),
+                               attributes & ~customizationAttribute);
     }
 
-    notifyShell(folderPath);
+    removeIconFile(folder.filePath(iconFileName));
+    lock.unlock();
+    notifyShell(folder.path());
 
     return true;
 #endif
@@ -150,18 +222,7 @@ bool FolderIconInstaller::hasCustomIcon(const QString& folderPath) const
 
     return false;
 #else
-    const QString desktopIniPath = QDir(folderPath).filePath(DesktopIniName);
-
-    QFile file(desktopIniPath);
-
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-
-    const QString contents = QStringDecoder(QStringDecoder::Utf16)(file.readAll());
-
-    // Проверяем не просто наличие desktop.ini, а принадлежность Iconizer.
-    return contents.contains(QStringLiteral("IconFile=Iconizer.ico"),
-                             Qt::CaseInsensitive);
+    return !installedIconFileName(QDir(folderPath).filePath(DesktopIniName)).isEmpty();
 #endif
 }
 
@@ -320,38 +381,10 @@ bool FolderIconInstaller::writeIco(const QImage& sourceImage,
     return file.commit();
 }
 
-bool FolderIconInstaller::writeDesktopIni(const QString& folderPath) const
-{
-    const QString path = QDir(folderPath).filePath(DesktopIniName);
-
-#ifdef Q_OS_WIN
-    const auto attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()));
-    if (attributes != INVALID_FILE_ATTRIBUTES)
-        SetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()),
-                           attributes & ~(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY));
-#endif
-    QSaveFile file(path);
-
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return false;
-
-    const QString contents =
-        QStringLiteral("[.ShellClassInfo]\r\n"
-                       "IconFile=Iconizer.ico\r\n"
-                       "IconIndex=0\r\n");
-
-    QByteArray data;
-    data.append("\xFF\xFE", 2);
-    data.append(reinterpret_cast<const char*>(contents.utf16()),
-                contents.size() * sizeof(QChar));
-
-    return file.write(data) == data.size() && file.commit();
-}
 bool FolderIconInstaller::setWindowsAttributes(const QString& folderPath) const
 {
 #ifdef Q_OS_WIN
     const QString desktopIniPath = QDir(folderPath).filePath(DesktopIniName);
-    const QString iconPath = QDir(folderPath).filePath(IconFileName);
 
     const DWORD originalAttributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(folderPath.utf16()));
     if (originalAttributes == INVALID_FILE_ATTRIBUTES) return false;
@@ -365,17 +398,7 @@ bool FolderIconInstaller::setWindowsAttributes(const QString& folderPath) const
         return false;
     }
 
-    if (!SetFileAttributesW(reinterpret_cast<LPCWSTR>(desktopIniPath.utf16()),
-                            fileAttributes)) {
-        return false;
-    }
-
-    if (!SetFileAttributesW(reinterpret_cast<LPCWSTR>(iconPath.utf16()),
-                            fileAttributes)) {
-        return false;
-    }
-
-    return true;
+    return SetFileAttributesW(reinterpret_cast<LPCWSTR>(desktopIniPath.utf16()), fileAttributes);
 #else
     Q_UNUSED(folderPath)
     return false;
@@ -385,14 +408,15 @@ bool FolderIconInstaller::setWindowsAttributes(const QString& folderPath) const
 void FolderIconInstaller::notifyShell(const QString& folderPath) const
 {
 #ifdef Q_OS_WIN
+    const QString nativePath = QDir::toNativeSeparators(folderPath);
     SHChangeNotify(SHCNE_UPDATEDIR,
                    SHCNF_PATHW,
-                   reinterpret_cast<LPCWSTR>(folderPath.utf16()),
+                   reinterpret_cast<LPCWSTR>(nativePath.utf16()),
                    nullptr);
 
     SHChangeNotify(SHCNE_UPDATEITEM,
-                   SHCNF_PATHW,
-                   reinterpret_cast<LPCWSTR>(folderPath.utf16()),
+                   SHCNF_PATHW | SHCNF_FLUSH,
+                   reinterpret_cast<LPCWSTR>(nativePath.utf16()),
                    nullptr);
 #else
     Q_UNUSED(folderPath)
