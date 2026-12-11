@@ -8,14 +8,31 @@ A simple QML app for customizing windows folder icons
 Кнопка «+ Добавить» позволяет выбрать несколько пользовательских иконок. Файлы копируются
 в `custom-icons` рядом с исполняемым файлом и загружаются при следующем запуске.
 При совпадении имён добавляется числовой суффикс; существующие файлы сохраняются.
-Для сборки `build/dist/Iconizer` папка библиотеки — `build/dist/custom-icons`.
+У Windows-сборки Release эта папка находится в `build/release/custom-icons`.
 
 ## Сборка
 
 Требуется Qt 6.11 или новее с Quick, Quick Controls, Widgets и SVG.
 
+### Release в Windows
+
+```powershell
+cmake -S . -B build/release-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/path/to/Qt
+cmake --build build/release-build --config Release
+.\build\release\Iconizer.exe
+```
+
+Сборка автоматически копирует приложение и зависимости в `build/release`.
+В CLion можно указать `build/release-build` как каталог сборки профиля Release,
+чтобы промежуточные файлы оставались отдельно от дистрибутива.
+Загружаемые при запуске DLL лежат рядом с `Iconizer.exe`. Плагины и QML-модули
+лежат в `libs/plugins` и `libs/qml`. В пакет входят стиль FluentWinUI3,
+его зависимости и поддержка SVG/ICO. Переводы и плагины отладки не копируются.
+
+### Debug
+
 ```sh
-cmake -S . -B build/debug -DCMAKE_PREFIX_PATH=/path/to/Qt
+cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=/path/to/Qt
 cmake --build build/debug -j4
 ./build/dist/Iconizer
 ```

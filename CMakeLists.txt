@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Keep build products in the binary tree; stage only runnable files in dist.
+# Install the application at the root of its deployment directory.
 set(CMAKE_INSTALL_BINDIR ".")
 set(CMAKE_INSTALL_LIBDIR "lib")
 include(GNUInstallDirs)
@@ -144,27 +144,63 @@ install(TARGETS Iconizer
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT Runtime
         BUNDLE DESTINATION "." COMPONENT Runtime
 )
+
 qt_generate_deploy_qml_app_script(
         TARGET Iconizer
         OUTPUT_SCRIPT iconizer_deploy_script
 )
-install(SCRIPT "${iconizer_deploy_script}" COMPONENT Runtime)
+
+if(WIN32 AND QT6_IS_SHARED_LIBS_BUILD)
+    configure_file(cmake/DeployWindowsRelease.cmake.in .qt/DeployWindowsRelease.cmake @ONLY)
+    file(READ "${CMAKE_CURRENT_BINARY_DIR}/.qt/DeployWindowsRelease.cmake" deploy_content)
+    qt6_generate_deploy_script(
+            TARGET Iconizer
+            NAME windows_release
+            OUTPUT_SCRIPT iconizer_release_deploy_script
+            CONTENT "${deploy_content}"
+    )
+    set(iconizer_deploy_script
+            "$<IF:$<CONFIG:Release>,${iconizer_release_deploy_script},${iconizer_deploy_script}>"
+    )
+endif()
+
+install(CODE "include(\"${iconizer_deploy_script}\")" COMPONENT Runtime)
+
+set(iconizer_dist_dir "${CMAKE_SOURCE_DIR}/build/dist")
+if(WIN32)
+    set(iconizer_release_dir "${CMAKE_SOURCE_DIR}/build/release")
+    set(iconizer_dist_dir "$<IF:$<CONFIG:Release>,${iconizer_release_dir},${iconizer_dist_dir}>")
+    # Also deploy when the IDE builds only the executable target.
+    add_custom_command(TARGET Iconizer POST_BUILD
+            COMMAND "$<$<CONFIG:Release>:${CMAKE_COMMAND}>" --install "${CMAKE_BINARY_DIR}"
+                    --config "$<CONFIG>" --component Runtime
+                    --prefix "${iconizer_release_dir}"
+            VERBATIM
+    )
+endif()
 
 add_custom_target(dist ALL
         COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}"
                 --config "$<CONFIG>" --component Runtime
-                --prefix "${CMAKE_SOURCE_DIR}/build/dist"
+                --prefix "${iconizer_dist_dir}"
         DEPENDS Iconizer
-        COMMENT "Deploying Iconizer and Qt dependencies to build/dist"
         VERBATIM
 )
 include(CTest)
 if(BUILD_TESTING)
     qt_add_executable(IconizerCollectionsTest tests/collections.cpp)
     target_link_libraries(IconizerCollectionsTest PRIVATE IconizerCore)
-    add_test(NAME collections COMMAND IconizerCollectionsTest)
+    add_test(NAME collections COMMAND IconizerCollectionsTest
+            WORKING_DIRECTORY "$<TARGET_FILE_DIR:IconizerCollectionsTest>")
     qt_add_executable(IconizerWindowsIntegrationTest tests/windowsintegration.cpp)
     target_link_libraries(IconizerWindowsIntegrationTest PRIVATE IconizerCore)
-    add_test(NAME windowsintegration COMMAND IconizerWindowsIntegrationTest)
+    add_test(NAME windowsintegration COMMAND IconizerWindowsIntegrationTest
+            WORKING_DIRECTORY "$<TARGET_FILE_DIR:IconizerWindowsIntegrationTest>")
     set_tests_properties(windowsintegration PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    if(WIN32)
+        # Tests use the Qt SDK's plugins even when the build and deploy directories coincide.
+        set_target_properties(IconizerCollectionsTest IconizerWindowsIntegrationTest PROPERTIES
+                RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_BINARY_DIR}/tests"
+        )
+    endif()
 endif()

@@ -30,7 +30,11 @@ CollectionStore::CollectionStore(const QString& applicationDirectory, QObject* p
         m_readOnly = true;
         fail(QStringLiteral("Не удалось прочитать collections.json. Файл сохранён без изменений."));
     };
-    if (!file.open(QIODevice::ReadOnly)) { invalid(); return; }
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        invalid();
+        return;
+    }
     QJsonParseError error;
     const auto document = QJsonDocument::fromJson(file.readAll(), &error);
     const auto object = document.object();

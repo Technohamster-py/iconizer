@@ -103,7 +103,8 @@ int main(int argc, char** argv) {
     CHECK(installer.installIcon(folder, QUrl(sources[0]).toLocalFile()));
     CHECK(installer.hasCustomIcon(folder));
     CHECK(ini.open(QIODevice::ReadOnly));
-    CHECK(QStringDecoder(QStringDecoder::Utf16)(ini.readAll()).contains("IconFile=Iconizer.ico"));
+    const QString iniContents = QStringDecoder(QStringDecoder::Utf16)(ini.readAll());
+    CHECK(iniContents.contains("IconFile=Iconizer.ico"));
     ini.close();
     CHECK(installer.installIcon(folder, icoPath)); // hidden/system files can be replaced
     CHECK(installer.removeIcon(folder));
