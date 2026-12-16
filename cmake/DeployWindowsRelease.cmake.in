@@ -1,0 +1,32 @@
+set(QT_DEPLOY_PLUGINS_DIR "libs/plugins")
+set(QT_DEPLOY_QML_DIR "libs/qml")
+
+function(install_release_qml_imports install_prefix out_plugins)
+    # Qt scans every optional Controls style. Stage the scan result in the build
+    # tree and package only the styles used by FluentWinUI3 and its fallbacks.
+    set(CMAKE_INSTALL_PREFIX "@CMAKE_CURRENT_BINARY_DIR@/.qt/release-qml")
+    set(QT_DEPLOY_PREFIX "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+    qt6_deploy_qml_imports(TARGET Iconizer PLUGINS_FOUND qml_plugins)
+    list(FILTER qml_plugins EXCLUDE REGEX
+            "^libs/qml/QtQuick/(Controls/(Imagine|Material|Universal|Windows)|NativeStyle)/")
+
+    foreach(plugin IN LISTS qml_plugins)
+        get_filename_component(module_dir "${plugin}" DIRECTORY)
+        file(INSTALL "${QT_DEPLOY_PREFIX}/${plugin}" "${QT_DEPLOY_PREFIX}/${module_dir}/qmldir"
+                DESTINATION "${install_prefix}/${module_dir}")
+    endforeach()
+    set(${out_plugins} "${qml_plugins}" PARENT_SCOPE)
+endfunction()
+
+install_release_qml_imports("${CMAKE_INSTALL_PREFIX}" qml_plugins)
+qt6_deploy_runtime_dependencies(
+        EXECUTABLE "$<TARGET_FILE:Iconizer>"
+        ADDITIONAL_MODULES ${qml_plugins}
+        GENERATE_QT_CONF
+        NO_OVERWRITE
+        NO_TRANSLATIONS
+        EXCLUDE_PLUGIN_TYPES generic networkinformation qmltooling tls
+        EXCLUDE_PLUGINS qgif
+        DEPLOY_TOOL_OPTIONS
+            --no-quick-import --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler
+)
